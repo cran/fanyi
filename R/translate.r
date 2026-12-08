@@ -18,19 +18,21 @@ cn2en <- function (x) {
 #' @rdname set-translate-option
 #' @param appid appid, "bing translate" will not use this input. 
 #' @param key app key
-#' @param source translation engine
+#' @param source translation engine; defaults to `dsk` (DeepSeek)
 #' @param region this is for bing use only, translation engine location, depends on your Azure service setting
 #' @param user_dict user defined dictionary ID, only used for 'source = "youdao"'
-#' @param user_model selected model used in for 'source = "chatglm"', one of `turbo`, `pro`, `standard` and `lite`
+#' @param user_model model for the LLM sources (`chatglm`, `qwen`, `dsk`); short
+#'     aliases (`default`, `flash`, `turbo`, `plus`, `pro`, `max`, `v53`, `dsk_chat`,
+#'     `dsk_code`) map to current model IDs; raw model IDs are passed through.
 #' @return No return value, called for side effects
 #' @author Guangchuang Yu 
 #' @export
 # For the possible option of user_model, visit: https://open.bigmodel.cn/dev/api#language
 set_translate_option <- function(appid = NULL, key, 
-                                 source = "baidu", 
+                                 source = "dsk", 
                                  region="southeastasia", 
                                  user_dict=NULL, 
-                                 user_model = 'glm-4') {
+                                 user_model = 'default') {
     source <- standardize_source(source)
 
     set_translate_source(source)
@@ -45,7 +47,7 @@ set_translate_option <- function(appid = NULL, key,
 #' @return No return value, called for side effects
 #' @author Guangchuang Yu 
 #' @examples 
-#' set_translate_source("baidu")
+#' set_translate_source("dsk")
 #' @export
 set_translate_source <- function(source) {
     source <- standardize_source(source)
@@ -67,28 +69,37 @@ set_translate_appkey <- function(appid=NULL , key=NULL, source,
 
     if (source == "chatglm") {
         user_model <- switch(user_model,
-            "default"    = "glm-4",
-            "air"        = "glm-4-air",
-            "airx"       = "glm-4-airx",
-            "long"       = "glm-4-long"           
+            "default" = "glm-4.7-flash",
+            "flash"   = "glm-4.7-flash",
+            "pro"     = "glm-5.4",
+            "v53"     = "glm-5.3-flash",
+            user_model
             )
         newkey$user_model <- user_model
     }
 
     if (source == "qwen") {
        user_model <- switch(user_model,
-           "turbo"    = "qwen-turbo",
-           "max"      = "qwen-max",
-           "plus"     = "qwen-plus"
-         )
-       newkey$user_model <- user_model
+            "default" = "qwen3.8-flash",
+            "turbo" = "qwen3.8-flash",
+            "flash" = "qwen3.8-flash",
+            "plus"  = "qwen3.7-plus",
+            "max"   = "qwen3.8-max",
+            user_model
+          )
+        newkey$user_model <- user_model
     }
 
     if (source == "dsk") {
        user_model <- switch(user_model,
-           "dsk_chat" = "deepseek-chat",
-           "dsk_code" = "deepseek-coder"
-         )
+            "default" = "deepseek-flash",
+            "dsk_chat" = "deepseek-flash",
+            "dsk_code" = "deepseek-flash",
+            "flash"    = "deepseek-flash",
+            "pro"      = "deepseek-v4-pro",
+            user_model
+          )
+        newkey$user_model <- user_model
     }
 
     x <- list()
@@ -101,7 +112,7 @@ set_translate_appkey <- function(appid=NULL , key=NULL, source,
 }
 
 get_translate_source <- function() {
-    getOption('yulab_translate_source', "baidu")
+    getOption('yulab_translate_source', "dsk")
 }
 
 get_translate_appkey <- function(source) {
@@ -203,20 +214,13 @@ translate_ggplot <- function(plot, axis = "xy", from="en", to="zh") {
 
 
 vectorize_translator <- function(x, .fun, from = 'en', to = 'zh') {
-    # res <- vapply(x, .translate, 
-    #         .fun = .fun, 
-    #         from = from, to = to, 
-    #         FUN.VALUE = character(1)
-    #     )
-    # names(res) <- NULL
 
     res <- character(length(x))
     for (i in seq_along(x)) {
         res[i] <- .translate(x[i], .fun = .fun, from = from, to = to)
-        # Sys.sleep(1) # batch translate may fail and works with Sys.sleep(1)
     }
 
-    if (all(res == "")) {
+    if (length(res) > 0L && all(res == "")) {
         message("No valid result found.\nPlease check your network and credentials (appid and key).\n")
     }
 
@@ -247,20 +251,36 @@ standardize_source <- function(source) {
 
 
 .translate <- function(x, .fun, from = 'en', to = 'zh') {
-    resp <- .fun(x, from = from, to = to)
-    res <- get_translate_text(resp)
+    last_error <- NULL
+    call_fun <- function() {
+        tryCatch(.fun(x, from = from, to = to),
+                 error = function(e) {
+                     last_error <<- conditionMessage(e)
+                     NULL
+                 })
+    }
+
+    resp <- call_fun()
+    res <- if (is.null(resp)) NULL else get_translate_text(resp)
+    invalid <- is.null(res) || length(res) == 0L || anyNA(res)
 
     cnt <- 1
-    while (is.null(res) && cnt < 5) {
+    while (invalid && cnt < 5) {
         Sys.sleep(1)
-        resp <- .fun(x, from = from, to = to)
-        res <- get_translate_text(resp)
-        cnt <- cnt + 1        
+        resp <- call_fun()
+        res <- if (is.null(resp)) NULL else get_translate_text(resp)
+        invalid <- is.null(res) || length(res) == 0L || anyNA(res)
+        cnt <- cnt + 1
     }
-    
-    if (is.null(res)) {
+
+    if (!invalid) last_error <- NULL
+    if (!is.null(last_error)) warning(last_error, call. = FALSE)
+
+    if (is.null(res) || length(res) == 0L) {
         res <- ""
-    }  
+    } else if (anyNA(res)) {
+        res[is.na(res)] <- ""
+    }
 
     return(res)
 }

@@ -9,100 +9,15 @@ chatglm_translate <- function(x, from = 'en', to = 'zh') {
 #' @method get_translate_text chatglm
 #' @export
 get_translate_text.chatglm <- function(response) {
-  response
+  as.character(response)
 }
 
-##' @importFrom httr2 request
-##' @importFrom httr2 req_headers
-##' @importFrom httr2 req_body_raw
-##' @importFrom httr2 req_method
-##' @importFrom httr2 req_perform_stream
-##' @importFrom jsonlite toJSON
-##' @importFrom jsonlite unbox
-##' @importFrom SSEparser SSEparser
-##' @importFrom SSEparser parse_sse
-##' @importFrom openssl sha2
-##' @importFrom purrr map
 #for help, visit: https://open.bigmodel.cn/dev/api#nosdk
 .chatglm_query <- function(prompt, model = NULL, api_key = NULL, max_tokens = NULL, ...) {
-  .key_info <- get_translate_appkey('chatglm')
-  
-  if (is.null(model)) {
-      # Try to use user_model from settings if available, otherwise default
-      user_model <- if (!is.null(.key_info$user_model)) .key_info$user_model else "glm-4"
-  } else {
-      user_model <- model
-  }
-  
-  # Ensure prompt is in the correct format (list of messages)
-  if (!is.list(prompt) || (is.list(prompt) && length(prompt) > 0 && is.character(prompt[[1]]))) {
-      # If prompt is a character vector or a list of characters (not message objects)
-      
-      # Case 1: prompt is a simple character string -> wrap it
-      if (is.character(prompt)) {
-          prompt <- list(list(role = "user", content = prompt))
-      } 
-      # Case 2: prompt is a single message object list(content=..., role=...) -> wrap in list()
-      else if (is.list(prompt) && "role" %in% names(prompt) && "content" %in% names(prompt)) {
-          prompt <- list(prompt)
-      }
-      # Case 3: prompt is already list(list(role=..., content=...), ...) -> do nothing
-  }
-  
-  url <- "https://open.bigmodel.cn/api/paas/v4/chat/completions"
-  header <- list("alg" = "HS256",
-                 "sign_type" = "SIGN")
-                 
-  key_to_use <- if (!is.null(api_key)) api_key else .key_info$key
-  if (is.null(key_to_use)) stop("API key for chatglm is missing.")
-  
-  .token <- unlist(strsplit(key_to_use, split= "[.]"))
-
-  secret <- .token[2]
-  id <- .token[1]
-
-  timeStamp <- trunc(as.numeric(Sys.time()) * 1e3)
-  payload <- list("api_key" = id,
-                  "exp" = as.numeric(timeStamp) + (1e3 * 60),
-                  "timestamp" = timeStamp)
-  ### partial jwt implementation of r-lib/jose
-  base64url_encode <- (\(x) sub("=+$", 
-                                "", 
-                                chartr('+/', 
-                                       '-_', 
-                                       openssl::base64_encode(x))))
-  token <- base64url_encode(openssl::sha2(charToRaw(paste(base64url_encode(jsonlite::toJSON(header,  auto_unbox = TRUE)),
-                                                          base64url_encode(jsonlite::toJSON(payload, auto_unbox = TRUE)),
-                                                          sep = ".")
-                                                    ),
-                                          key = secret,
-                                          size = 256))
-  
-  auth_header <- paste(base64url_encode(jsonlite::toJSON(header,  auto_unbox = TRUE)),
-                       base64url_encode(jsonlite::toJSON(payload, auto_unbox = TRUE)),
-                       token,
-                       sep = ".")
-
-  body <- list("messages" = prompt,
-               "model"    = user_model,
-               "stream"   = "false"
-              )
-  if (!is.null(max_tokens)) {
-      body$max_tokens <- max_tokens
-  }
-  
-  body_json <- jsonlite::toJSON(body, auto_unbox = TRUE)
-  
-  headers <- c("Content-Type" = "application/json",
-                  "Authorization"= auth_header)
-  
-  req <- httr2::request(url) |>
-    httr2::req_headers(!!!headers) |>
-    httr2::req_body_raw(body_json) |>
-    httr2::req_perform()
-
-  res_temp <- req |> resp_body_json()
-  return(res_temp$choices[[1]]$message$content)
+  .key_info <- .get_translate_appkey('chatglm') %||% list()
+  model <- model %||% .key_info$user_model %||% "glm-4.7-flash"
+  .fanyi_llm_generate(prompt, model = model, api_key = api_key,
+                      max_tokens = max_tokens, ...)
 }
 
 .chatglm_translate_query <- function(x, from = 'en', to = 'zh') {
@@ -132,7 +47,7 @@ get_translate_text.chatglm <- function(response) {
             role   = "user"),
       list(content = 'Ok, I will only summarize the text,never interpret it.',
           role   = "assistant"),
-      list(content = if(is.null(prefix)) x else sprintf("%s\n\"\"\"%s\"\"\"", prefix, x), role = role)
+      .chatglm_prompt(x, prefix = prefix, role = role)
   )
 }
 
@@ -142,7 +57,7 @@ get_translate_text.chatglm <- function(response) {
             role    = "user"),
       list(content = "Ok, I will only translate the text content, never interpret it.",
             role    = "assistant"),
-      list(content = if(is.null(prefix)) x else sprintf("%s\n\"\"\"%s\"\"\"", prefix, x), role = role)
+      .chatglm_prompt(x, prefix = prefix, role = role)
   )
 }
 
@@ -153,5 +68,5 @@ get_translate_text.chatglm <- function(response) {
     content <- sprintf("%s\n\"\"\"%s\"\"\"", prefix, x)
   }
 
-  list(list(content = content, role = role))
+  list(content = content, role = role)
 }

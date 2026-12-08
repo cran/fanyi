@@ -7,10 +7,10 @@
 set_translate_option(
   appid = NULL,
   key,
-  source = "baidu",
+  source = "dsk",
   region = "southeastasia",
   user_dict = NULL,
-  user_model = "glm-4"
+  user_model = "default"
 )
 }
 \arguments{
@@ -18,13 +18,15 @@ set_translate_option(
 
 \item{key}{app key}
 
-\item{source}{translation engine}
+\item{source}{translation engine; defaults to \code{dsk} (DeepSeek)}
 
 \item{region}{this is for bing use only, translation engine location, depends on your Azure service setting}
 
 \item{user_dict}{user defined dictionary ID, only used for 'source = "youdao"'}
 
-\item{user_model}{selected model used in for 'source = "chatglm"', one of \code{turbo}, \code{pro}, \code{standard} and \code{lite}}
+\item{user_model}{model for the LLM sources (\code{chatglm}, \code{qwen}, \code{dsk}); short
+aliases (\code{default}, \code{flash}, \code{turbo}, \code{plus}, \code{pro}, \code{max}, \code{v53}, \code{dsk_chat},
+\code{dsk_code}) map to current model IDs; raw model IDs are passed through.}
 }
 \value{
 No return value, called for side effects

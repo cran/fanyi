@@ -4,16 +4,18 @@
 \alias{chat_request}
 \title{chat_request}
 \usage{
-chat_request(x, model = "deepseek-chat", api_key = NULL, ...)
+chat_request(x, model = "deepseek-flash", api_key = NULL, ...)
 }
 \arguments{
 \item{x}{query sentences or prompt}
 
-\item{model}{model name (e.g., 'deepseek-chat', 'glm-4', 'qwen-turbo')}
+\item{model}{an aisdk language model object, a \code{provider:model} ID, or a
+built-in model ID (e.g., 'deepseek-flash', 'glm-4.7-flash', 'qwen3.8-flash')}
 
-\item{api_key}{API key (optional if set via set_translate_option)}
+\item{api_key}{API key (optional if set via set_translate_option or an
+environment variable understood by aisdk)}
 
-\item{...}{additional parameters}
+\item{...}{additional parameters passed to aisdk}
 }
 \value{
 response text
